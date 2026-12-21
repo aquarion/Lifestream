@@ -1,0 +1,122 @@
+name: Release
+
+# Tags main with the next semantic version and creates a GitHub release.
+# Started by dependabot-make-release.yml after it merges dependabot-updates,
+# or by hand. There is no deploy step yet.
+on:
+  workflow_dispatch:
+    inputs:
+      version_bump:
+        description: "Version bump type"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+# Two releases at once would compute the same next tag.
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Get latest tag
+        id: get_tag
+        run: |
+          set -euo pipefail
+          LATEST_TAG=$(git tag -l "v*.*.*" | sort -V | tail -n 1)
+          if [ -z "$LATEST_TAG" ]; then
+            LATEST_TAG="v0.0.0"
+            echo "No existing tags found, starting from $LATEST_TAG"
+          else
+            echo "Latest tag: $LATEST_TAG"
+          fi
+          echo "latest_tag=$LATEST_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Calculate next version
+        id: next_version
+        env:
+          LATEST_TAG: ${{ steps.get_tag.outputs.latest_tag }}
+          VERSION_BUMP: ${{ inputs.version_bump }}
+        run: |
+          set -euo pipefail
+          VERSION=${LATEST_TAG#v}
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+
+          case "$VERSION_BUMP" in
+            major)
+              MAJOR=$((MAJOR + 1))
+              MINOR=0
+              PATCH=0
+              ;;
+            minor)
+              MINOR=$((MINOR + 1))
+              PATCH=0
+              ;;
+            patch)
+              PATCH=$((PATCH + 1))
+              ;;
+            *)
+              echo "Invalid version_bump value: $VERSION_BUMP"
+              exit 1
+              ;;
+          esac
+
+          NEXT_VERSION="v${MAJOR}.${MINOR}.${PATCH}"
+          echo "Next version: $NEXT_VERSION"
+          echo "next_version=$NEXT_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release notes
+        env:
+          LATEST_TAG: ${{ steps.get_tag.outputs.latest_tag }}
+          NEXT_VERSION: ${{ steps.next_version.outputs.next_version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$LATEST_TAG" == "v0.0.0" ]; then
+            COMMITS="First tagged release."
+          else
+            COMMITS=$(git log "${LATEST_TAG}..HEAD" --pretty=format:"- %s (%h)" --no-merges)
+          fi
+          [ -z "$COMMITS" ] && COMMITS="No notable changes."
+
+          {
+            printf '## What'\''s Changed\n\n'
+            printf '%s\n' "${COMMITS}"
+            if [ "$LATEST_TAG" != "v0.0.0" ]; then
+              printf '\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n' \
+                "${REPOSITORY}" "${LATEST_TAG}" "${NEXT_VERSION}"
+            fi
+          } > release_notes.md
+
+      - name: Create tag and GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_VERSION: ${{ steps.next_version.outputs.next_version }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$NEXT_VERSION" > /dev/null; then
+            echo "::error::Tag $NEXT_VERSION already exists on the remote. If its release is missing, create it at https://github.com/${GITHUB_REPOSITORY}/releases/new?tag=${NEXT_VERSION}"
+            exit 1
+          fi
+
+          gh release create "$NEXT_VERSION" \
+            --target "$(git rev-parse HEAD)" \
+            --title "Release $NEXT_VERSION" \
+            --notes-file release_notes.md

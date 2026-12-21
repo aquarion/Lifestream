@@ -1,0 +1,27 @@
+name: "[Review] Claude Code"
+
+# Reviews non-draft PRs with the shared Claude Code review workflow: when a
+# PR is opened non-draft, and when a draft is marked ready for review.
+# Authentication is workload identity federation (GitHub OIDC), so no stored
+# Anthropic secret is needed, but id-token: write must always be granted.
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  review:
+    # Dependabot's pull_request runs get a read-only token and can't post
+    # reviews; its PRs are handled by auto-merge-dependabot.yml instead.
+    if: github.actor != 'dependabot[bot]'
+    uses: istic/shared-workflows/.github/workflows/claude-code-review.yml@v1
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+    with:
+      # Post as the Claude GitHub App rather than github-actions[bot]. The
+      # app must be installed on this repo; it gets its token via OIDC.
+      use_claude_app: true
