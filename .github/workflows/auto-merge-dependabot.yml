@@ -1,0 +1,30 @@
+name: "[Auto] Merge Dependabot Updates"
+
+# Calls the shared workflow, which waits for this PR's other checks and
+# squash-merges it only if they all passed.
+# - `pull_request`, not `pull_request_target`: GitHub blocks
+#   `pull_request_target` on public repos by default.
+# - Runs that Dependabot triggers only receive Dependabot secrets, so
+#   REBASE_TOKEN must be stored as a Dependabot secret as well as an Actions one.
+# - The job must grant every permission the shared job requests, or each run
+#   ends in startup_failure without running a step.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [dependabot-updates, main]
+
+permissions: {}
+
+jobs:
+  automerge:
+    # PR author, not github.actor: whoever clicks "Update branch" becomes the actor.
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    uses: istic/shared-workflows/.github/workflows/auto-merge-dependabot.yml@v1
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      statuses: read
+      actions: read
+    secrets:
+      MERGE_TOKEN: ${{ secrets.REBASE_TOKEN }}

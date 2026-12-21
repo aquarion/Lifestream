@@ -1,0 +1,45 @@
+name: "[Dependabot] Make Release"
+
+# Weekly release via istic/shared-workflows: brings dependabot-updates up to
+# date with main, waits for the aggregate PR's checks, merges it, then starts
+# release.yml as a fresh run on main (so it uses the post-merge workflow files).
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Monday 3am UTC
+  workflow_dispatch:
+    inputs:
+      merge_dependabot:
+        description: "Merge dependabot-updates into main first"
+        required: false
+        default: true
+        type: boolean
+      version_bump:
+        description: "Version bump type"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+# One run at a time: a manual run during the scheduled one waits for it.
+concurrency:
+  group: dependabot-make-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release:
+    uses: istic/shared-workflows/.github/workflows/dependabot-release.yml@v1
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    with:
+      version_bump: ${{ inputs.version_bump || 'patch' }}
+      merge_dependabot: ${{ github.event_name == 'schedule' || inputs.merge_dependabot }}
+      release_workflow: release.yml
+    secrets:
+      MERGE_TOKEN: ${{ secrets.REBASE_TOKEN }} # pragma: allowlist secret
