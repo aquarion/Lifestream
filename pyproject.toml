@@ -130,6 +130,6 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.poetry.group.dev.dependencies]
 black = "^26"
-httpx2 = "^2.18.1"
+httpx2 = "^2.18.4"
 isort = "^9"
 pytest = "^9.0.2"
